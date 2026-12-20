@@ -15,6 +15,7 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const HOLD: f64 = 2.0; // default seconds on screen before leaving
+const SURFACE_OPACITY: u8 = 220; // translucent panel; animation controls the overall window alpha
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
@@ -127,7 +128,7 @@ impl Theme {
         if apps_light_theme() {
             Theme {
                 dark: false,
-                surface: rgb(255, 255, 255),
+                surface: Color::from_rgba8(255, 255, 255, SURFACE_OPACITY),
                 border: Color::from_rgba8(20, 24, 48, 23),
                 text: rgb(27, 28, 34),
                 muted: rgb(105, 112, 132),
@@ -138,7 +139,7 @@ impl Theme {
         } else {
             Theme {
                 dark: true,
-                surface: rgb(35, 36, 44),
+                surface: Color::from_rgba8(35, 36, 44, SURFACE_OPACITY),
                 border: Color::from_rgba8(255, 255, 255, 20),
                 text: rgb(236, 238, 245),
                 muted: rgb(154, 159, 177),
@@ -355,8 +356,10 @@ impl Osd {
         let pill_path = rounded_rect(pill.x(), pill.y(), pill.width(), pill.height(), pill_h / 2.0);
 
         let mut base = Pixmap::new(w, h)?;
+        let mut pill_mask = Mask::new(w, h)?;
+        pill_mask.fill_path(&pill_path, FillRule::Winding, true, Transform::identity());
 
-        // blurred shadow, offset downwards
+        // blurred shadow, offset downwards; keep it outside the translucent surface
         {
             let mut m = Mask::new(w, h)?;
             let shadow_path = rounded_rect(pill.x(), pill.y() + 7.0 * s, pill.width(), pill.height(), pill_h / 2.0);
@@ -369,7 +372,10 @@ impl Osd {
             let (sr, sg, sb, strength) = if theme.dark { (0.0, 0.0, 0.0, 0.55) } else { (24.0, 28.0, 70.0, 0.20) };
             let data = base.data_mut();
             for (i, &v) in a.iter().enumerate() {
-                let al = v as f32 / 255.0 * strength;
+                // Preserve the true alpha of the panel: shadowing beneath it would
+                // make a translucent surface effectively opaque.
+                let outside = 1.0 - pill_mask.data()[i] as f32 / 255.0;
+                let al = v as f32 / 255.0 * strength * outside;
                 data[i * 4] = (sr * al) as u8;
                 data[i * 4 + 1] = (sg * al) as u8;
                 data[i * 4 + 2] = (sb * al) as u8;
@@ -377,15 +383,11 @@ impl Osd {
             }
         }
 
-        // the pill itself
+        // The panel is genuinely translucent; the shadow was clipped out beneath it.
         let mut paint = Paint::default();
         paint.anti_alias = true;
         paint.set_color(theme.surface);
-        // clear the shadow under the pill so a translucent edge doesn't darken
         base.fill_path(&pill_path, &paint, FillRule::Winding, Transform::identity(), None);
-
-        let mut pill_mask = Mask::new(w, h)?;
-        pill_mask.fill_path(&pill_path, FillRule::Winding, true, Transform::identity());
 
         // badge with comet gradient
         let r = 19.0 * s;
