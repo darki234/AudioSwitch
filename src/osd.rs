@@ -15,7 +15,7 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const HOLD: f64 = 2.0; // default seconds on screen before leaving
-const SURFACE_OPACITY: u8 = 220; // translucent panel; animation controls the overall window alpha
+const SURFACE_OPACITY: u8 = 150; // noticeably translucent panel; animation controls overall window alpha
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
